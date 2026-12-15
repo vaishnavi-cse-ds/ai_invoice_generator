@@ -77,6 +77,9 @@ The application will open in your browser.
 3. The application sends the image and question to Google Gemini.
 4. Gemini analyzes the document and generates a response.
 5. View the AI-generated answer in the application.
+## 📸 Application Preview
+
+![AI Invoice Analyzer](assets/invoice-analyzer.png)
 
 ## 🔐 Security
 
