@@ -1,73 +1,118 @@
-# Q&A Chatbot
-#from langchain.llms import OpenAI
 
-from dotenv import load_dotenv
-
-load_dotenv()  # take environment variables from .env.
+import os
+import io
 
 import streamlit as st
-import os
-import pathlib
-import textwrap
+from dotenv import load_dotenv
 from PIL import Image
+from google import genai
+from google.genai import types
 
+# Page configuration
+st.set_page_config(
+    page_title="AI Invoice Analyzer",
+    page_icon="📄",
+    layout="centered"
+)
 
-import google.generativeai as genai
+# Load API key
+load_dotenv()
+api_key = os.getenv("GOOGLE_API_KEY")
 
+if not api_key:
+    st.error("Google API key not found. Please configure your .env file.")
+    st.stop()
 
-os.getenv("GOOGLE_API_KEY")
-genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))
+# Initialize Gemini client
+client = genai.Client(api_key=api_key)
 
-## Function to load OpenAI model and get respones
+# Application title
+st.title("📄 AI Invoice Analyzer")
+st.write("Upload an invoice and ask questions to understand its contents.")
 
-def get_gemini_response(input,image,prompt):
-    model = genai.GenerativeModel('gemini-2.5-flash')
-    response = model.generate_content([input,image[0],prompt])
-    return response.text
-    
+# Upload invoice
+uploaded_file = st.file_uploader(
+    "Upload your invoice",
+    type=["jpg", "jpeg", "png"]
+)
 
-def input_image_setup(uploaded_file):
-    # Check if a file has been uploaded
-    if uploaded_file is not None:
-        # Read the file into bytes
-        bytes_data = uploaded_file.getvalue()
+# Display uploaded image
+image_bytes = None
 
-        image_parts = [
-            {
-                "mime_type": uploaded_file.type,  # Get the mime type of the uploaded file
-                "data": bytes_data
-            }
-        ]
-        return image_parts
-    else:
-        raise FileNotFoundError("No file uploaded")
-
-
-##initialize our streamlit app
-
-st.set_page_config(page_title="Gemini Image Demo")
-
-st.header("Gemini Application")
-input=st.text_input("Input Prompt: ",key="input")
-uploaded_file = st.file_uploader("Choose an image...", type=["jpg", "jpeg", "png"])
-image=""   
 if uploaded_file is not None:
-    image = Image.open(uploaded_file)
-    st.image(image, caption="Uploaded Image.", use_container_width=True)
+    image_bytes = uploaded_file.getvalue()
+
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+        image.verify()
+
+        st.image(image_bytes, caption="Uploaded Invoice", width="stretch")
+
+    except Exception:
+        st.error("Invalid image. Please upload a valid JPG or PNG file.")
+        image_bytes = None
+
+# User question
+question = st.text_area(
+    "Ask a question about your invoice",
+    placeholder="Example: What is the total invoice amount?"
+)
+
+# Gemini analysis
+def analyze_invoice(image_data, mime_type, user_question):
+
+    prompt = """
+    You are an AI assistant specialized in invoice analysis.
+    Analyze the provided invoice image carefully.
+    Answer the user's question using only the information
+    visible in the invoice.
+
+    If any information is unclear or missing, mention that
+    instead of making assumptions.
+    """
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=[
+            prompt,
+            types.Part.from_bytes(
+                data=image_data,
+                mime_type=mime_type
+            ),
+            f"User question: {user_question}"
+        ]
+    )
+
+    return response.text
 
 
-submit=st.button("Tell me about the image")
+# Submit button
+if st.button("Analyze Invoice", type="primary"):
 
-input_prompt = """
-               You are an expert in understanding invoices.
-               You will receive input images as invoices &
-               you will have to answer questions based on the input image
-               """
+    if uploaded_file is None or image_bytes is None:
+        st.warning("Please upload a valid invoice image.")
 
-## If ask button is clicked
+    elif not question.strip():
+        st.warning("Please enter a question about the invoice.")
 
-if submit:
-    image_data = input_image_setup(uploaded_file)
-    response=get_gemini_response(input_prompt,image_data,input)
-    st.subheader("The Response is")
-    st.write(response)
+    else:
+        try:
+            with st.spinner("Analyzing your invoice..."):
+
+                result = analyze_invoice(
+                    image_bytes,
+                    uploaded_file.type,
+                    question
+                )
+
+            if result:
+                st.subheader("Analysis Result")
+                st.write(result)
+            else:
+                st.warning("No response was generated. Please try again.")
+
+        except Exception:
+            st.error(
+                "Unable to analyze the invoice. "
+                "Please check your API configuration and try again."
+            )
